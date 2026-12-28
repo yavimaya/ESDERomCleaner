@@ -6,9 +6,11 @@ namespace ESDERomCleaner;
 internal sealed class ScreenScraperClient
 {
     private const string BaseUrl = "https://api.screenscraper.fr/api2/";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(90) };
+    // Sin cookies: ScreenScraper envía una de sesión (SESSID) y atiende de una en una las peticiones que la comparten, así que los hilos de la cuenta
+    // no servían de nada. La cuenta va en cada petición (ssid/sspassword), no en la cookie.
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(90) };
     // Los vídeos y manuales tardan minutos con la velocidad limitada de ScreenScraper: sin límite total, solo por inactividad.
-    private static readonly HttpClient MediaHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient MediaHttp = new(new SocketsHttpHandler { UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
     private readonly ScreenScraperCredentials credentials;
 
