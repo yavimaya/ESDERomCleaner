@@ -7,8 +7,15 @@ internal static class SsMediaSelector
     // Regiones de reserva cuando ScreenScraper no tiene ese tipo de medio para la región de la ROM, por orden de prioridad.
     public static readonly string[] FallbackRegions = ["wor", "eu", "us", "jp"];
 
-    public static List<string> RomRegions(SsGame game, string romName) =>
-        game.RomRegions.Count > 0 ? game.RomRegions.ToList() : SsRegions.FromFileName(romName);
+    // Las regiones del nombre del archivo van primero (una ROM «(USA)» debe preferir los medios us aunque el hash coincida con una
+    // entrada multirregión de ScreenScraper); después, las que declara ScreenScraper.
+    public static List<string> RomRegions(SsGame game, string romName)
+    {
+        var regions = SsRegions.FromFileName(romName);
+        foreach (string region in game.RomRegions)
+            if (!regions.Contains(region, StringComparer.OrdinalIgnoreCase)) regions.Add(region);
+        return regions;
+    }
 
     // Orden de preferencia de los tipos de ScreenScraper de una carpeta. En vídeos manda la opción «normalizado»; las
     // miximages pueden fijarse a Recalbox v2.
