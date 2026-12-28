@@ -423,6 +423,28 @@ internal sealed class ScreenScraperMediaSelectionPanel : UserControl
         _ = RefreshIdenticalAsync(state);
     }
 
+    // Fija un medio concreto (elegido en «Medios disponibles») como candidato de su carpeta, solo para esta ROM. Si las reglas de región no lo
+    // ofrecían, se añade al principio de la lista. La carpeta queda enfocada y sin marcar. Devuelve false si ninguna carpeta lo acepta.
+    public bool ChooseMedia(SsMedia media)
+    {
+        var state = states.FirstOrDefault(s => EsDeMediaInstaller.Accepts(s.Folder, media));
+        if (state is null) return false;
+        if (!state.Candidates.Contains(media)) state.Candidates.Insert(0, media);
+        state.Chosen = media;
+        int index = states.IndexOf(state);
+        UpdateRow(index);
+        if (index < foldersGrid.Rows.Count)
+        {
+            foldersGrid.ClearSelection();
+            foldersGrid.Rows[index].Selected = true;
+            foldersGrid.CurrentCell = foldersGrid.Rows[index].Cells[0];
+        }
+        ShowSelectedFolder();
+        UpdateSaveEnabled();
+        _ = RefreshIdenticalAsync(state);
+        return true;
+    }
+
     // Marca como «idéntico» el medio elegido de una carpeta cuando el archivo que ya hay en la colección tiene su mismo MD5.
     private async Task RefreshIdenticalAsync(FolderState state)
     {

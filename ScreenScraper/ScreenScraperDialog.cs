@@ -75,6 +75,8 @@ internal sealed partial class ScreenScraperDialog : LocalizedForm
         var mediaMenu = new ContextMenuStrip();
         mediaMenu.Items.Add("Visualizar", null, async (_, _) => await ViewMediaAsync(all: false));
         mediaMenu.Items.Add("Visualizar todos", null, async (_, _) => await ViewMediaAsync(all: true));
+        mediaMenu.Items.Add(new ToolStripSeparator());
+        mediaMenu.Items.Add("Usar para esta ROM", null, (_, _) => UseSelectedMediaForRom());
         mediaGrid.ContextMenuStrip = mediaMenu;
         mediaGrid.CellMouseDown += (_, e) =>
         {
@@ -550,6 +552,18 @@ internal sealed partial class ScreenScraperDialog : LocalizedForm
     {
         mediaPreview.ShowMessage(message);
         if (!keepInfo) { mediaInfo.Text = ""; openMediaButton.Enabled = false; }
+    }
+
+    // «Usar para esta ROM»: el medio seleccionado pasa a ser el candidato de su carpeta en «Elegir y guardar» (solo para esta ROM).
+    private void UseSelectedMediaForRom()
+    {
+        if (selectionPanel is null || mediaGrid.SelectedRows.Count != 1 || mediaGrid.SelectedRows[0].Tag is not SsMedia media) return;
+        if (!selectionPanel.ChooseMedia(media))
+        {
+            QuietMessage.Show(this, "Usar para esta ROM", "Este tipo de medio no tiene carpeta en ES-DE, así que no se puede guardar en la colección.");
+            return;
+        }
+        tabs.SelectedTab = selectionTab;
     }
 
     private void ResetSelectionTab()

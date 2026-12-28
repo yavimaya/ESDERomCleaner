@@ -1690,6 +1690,8 @@ internal static class LocTable
         ("Los DAT identifican tus ROMs: se descargan de libretro-database o se importan.", "DATs identify your ROMs: they are downloaded from libretro-database or imported."),
         ("Visualizar", "View"),
         ("Visualizar todos", "View all"),
+        ("Usar para esta ROM", "Use for this ROM"),
+        ("Este tipo de medio no tiene carpeta en ES-DE, así que no se puede guardar en la colección.", "This media type has no ES-DE folder, so it can't be saved to the collection."),
         ("Juego: {0}   ·   Región de la ROM: {1} ({2})", "Game: {0}   ·   ROM region: {1} ({2})"),
         ("Solo medios de esa región o sin región; si no hay, de wor, eu, us o jp, por ese orden.\r\nLos medios se guardan con el nombre de la ROM en ES-DE/downloaded_media/{0}/<carpeta>/. Lo que se sustituye pasa a una copia de seguridad.", "Only media from that region or with no region; if there is none, from wor, eu, us or jp, in that order.\r\nMedia is saved under the ROM's name in ES-DE/downloaded_media/{0}/<folder>/. Anything replaced goes to a backup copy."),
         ("Colecciones guardadas", "Saved collections"),
