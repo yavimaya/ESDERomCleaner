@@ -19,6 +19,8 @@ internal sealed class BulkMediaDialog : LocalizedForm
     private CancellationTokenSource? cts;
     private bool running;
     private bool updating;
+    // Mientras se calcula o se descarga no se pueden cambiar los sistemas marcados, pero la lista sigue activa para poder desplazarla.
+    private bool systemsLocked;
     private readonly Stopwatch clock = new();
     // Avance total: se mide sobre las ROMs que tienen trabajo (las ya completas no cuentan) y se refresca cada segundo.
     private int plannedWork;
@@ -114,11 +116,13 @@ internal sealed class BulkMediaDialog : LocalizedForm
         // Doble clic en cualquier parte de la fila (menos en su casilla, que ya responde a cada clic) marca o desmarca el sistema.
         systemsGrid.CellDoubleClick += (_, e) =>
         {
-            if (running || e.RowIndex < 0 || (e.ColumnIndex == 0 && GridChecks.OnGlyph(systemsGrid, 0, e.RowIndex))) return;
+            if (systemsLocked || e.RowIndex < 0 || (e.ColumnIndex == 0 && GridChecks.OnGlyph(systemsGrid, 0, e.RowIndex))) return;
             systemsGrid.EndEdit();
             var cell = systemsGrid.Rows[e.RowIndex].Cells["use"];
             if (!cell.ReadOnly) cell.Value = cell.Value is not true;
         };
+        systemsGrid.CellBeginEdit += (_, e) => { if (systemsLocked) e.Cancel = true; };
+        systemsGrid.CellPainting += PaintSystemProgress;
         systemsGrid.CellPainting += (_, e) =>
         {
             if (e.RowIndex != -1 || e.ColumnIndex != 0) return;
@@ -136,7 +140,7 @@ internal sealed class BulkMediaDialog : LocalizedForm
         };
         systemsGrid.ColumnHeaderMouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && e.ColumnIndex == 0 && systemsGrid.Enabled) SetAllSystems(allSystemsState != CheckState.Checked);
+            if (e.Button == MouseButtons.Left && e.ColumnIndex == 0 && !systemsLocked) SetAllSystems(allSystemsState != CheckState.Checked);
         };
         systemsGrid.CurrentCellDirtyStateChanged += (_, _) => { if (systemsGrid.IsCurrentCellDirty) systemsGrid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
         systemsGrid.CellValueChanged += (_, e) => { if (!updating && e.RowIndex >= 0 && e.ColumnIndex == 0) UpdateSystemsCount(); };
@@ -196,6 +200,9 @@ internal sealed class BulkMediaDialog : LocalizedForm
         systemsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "system", HeaderText = "Carpeta de ES-DE", Width = 150, ReadOnly = true });
         systemsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ss", HeaderText = "Sistema en ScreenScraper", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
         systemsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "roms", HeaderText = "ROMs", Width = 70, ReadOnly = true, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }, HeaderCell = { Style = { Alignment = DataGridViewContentAlignment.MiddleCenter } } });
+        // Porcentaje (int) de ROMs terminadas del sistema en la descarga en curso o en la última; vacío si el sistema no entraba en ella.
+        systemsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "progress", HeaderText = "Progreso", Width = 110, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable, HeaderCell = { Style = { Alignment = DataGridViewContentAlignment.MiddleCenter } } });
+        Redraw.EnableDoubleBuffer(systemsGrid);
 
         var systemsLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1 };
         systemsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -587,6 +594,64 @@ internal sealed class BulkMediaDialog : LocalizedForm
             : "Peticiones en paralelo: se leerán de tu cuenta al conectar (por ahora 1)";
     }
 
+    // ---- Progreso por sistema (columna «Progreso»)
+
+    // Sistemas de la descarga en curso, en el orden en que se procesan, y el que va ahora (resaltado en la lista).
+    private List<string> progressSystems = [];
+    private string currentSystem = "";
+    private Font? currentSystemFont;
+
+    private void StartSystemProgress(List<string> systems)
+    {
+        progressSystems = systems.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+        currentSystem = "";
+        var selected = new HashSet<string>(systems, StringComparer.OrdinalIgnoreCase);
+        foreach (DataGridViewRow row in systemsGrid.Rows)
+            row.Cells["progress"].Value = selected.Contains((string)row.Cells["system"].Value!) ? 0 : null;
+    }
+
+    // «finished» = la descarga ha acabado o se ha detenido: se quita el resaltado y cada barra se queda donde llegó.
+    private void UpdateSystemProgress(BulkSummary s, bool finished)
+    {
+        var rows = new Dictionary<string, DataGridViewRow>(StringComparer.OrdinalIgnoreCase);
+        foreach (DataGridViewRow row in systemsGrid.Rows) rows[(string)row.Cells["system"].Value!] = row;
+        string current = "";
+        foreach (string system in progressSystems)
+        {
+            if (!rows.TryGetValue(system, out var row)) continue;
+            int total = Convert.ToInt32(row.Cells["roms"].Value), done = s.FinishedBySystem.GetValueOrDefault(system);
+            int percent = total > 0 ? Math.Clamp((int)(done * 100L / total), 0, 100) : 0;
+            if (row.Cells["progress"].Value is not int shown || shown != percent) row.Cells["progress"].Value = percent;
+            if (!finished && current.Length == 0 && done < total) current = system;
+        }
+        if (current == currentSystem) return;
+        if (rows.TryGetValue(currentSystem, out var previous)) { previous.DefaultCellStyle.BackColor = Color.Empty; previous.DefaultCellStyle.Font = null; }
+        currentSystem = current;
+        if (!rows.TryGetValue(current, out var active)) return;
+        active.DefaultCellStyle.BackColor = Color.FromArgb(255, 243, 205);
+        active.DefaultCellStyle.Font = currentSystemFont ??= new Font(systemsGrid.Font, FontStyle.Bold);
+        // La lista solo se mueve al cambiar de sistema: entre medias se respeta el desplazamiento del usuario.
+        int visible = systemsGrid.DisplayedRowCount(false);
+        if (visible > 0 && !active.Displayed || active.Index >= systemsGrid.FirstDisplayedScrollingRowIndex + visible)
+            try { systemsGrid.FirstDisplayedScrollingRowIndex = Math.Max(0, active.Index - visible / 2); }
+            catch (InvalidOperationException) { /* la lista está oculta o sin alto: no hay nada que desplazar */ }
+    }
+
+    private void PaintSystemProgress(object? sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.ColumnIndex < 0 || systemsGrid.Columns[e.ColumnIndex].Name != "progress") return;
+        if (e.Value is not int percent) return;
+        e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.ContentForeground);
+        var bar = Rectangle.Inflate(e.CellBounds, -6, -4);
+        using (var back = new SolidBrush(Color.FromArgb(232, 232, 232))) e.Graphics!.FillRectangle(back, bar);
+        using (var fill = new SolidBrush(percent >= 100 ? Color.FromArgb(143, 209, 158) : Color.FromArgb(255, 200, 97)))
+            e.Graphics!.FillRectangle(fill, new Rectangle(bar.X, bar.Y, bar.Width * percent / 100, bar.Height));
+        bool isCurrent = currentSystem.Length > 0 && currentSystem.Equals(systemsGrid.Rows[e.RowIndex].Cells["system"].Value as string, StringComparison.OrdinalIgnoreCase);
+        if (percent > 0 || isCurrent)
+            TextRenderer.DrawText(e.Graphics!, percent >= 100 ? "✓ 100 %" : $"{percent} %", e.CellStyle!.Font, bar, Color.Black, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        e.Handled = true;
+    }
+
     private void SetAllSystems(bool value)
     {
         // La celda con el foco puede seguir en modo edición (tras pulsar su casilla) y conservar su valor anterior: se cierra la edición antes.
@@ -688,6 +753,7 @@ internal sealed class BulkMediaDialog : LocalizedForm
         clock.Restart();
         etaComputedAtSeconds = -1000;
         etaText = "calculando…";
+        StartSystemProgress(systems);
         SetRunning(true);
         var status = new Progress<BulkStatus>(OnStatus);
         var issues = new Progress<BulkIssue>(i =>
@@ -714,6 +780,7 @@ internal sealed class BulkMediaDialog : LocalizedForm
             activeRunner = null;
             CollectionChanged |= runner.CollectionChanged;
             MetadataChanged |= runner.MetadataChanged;
+            UpdateSystemProgress(runner.Summary, finished: true);
             SetRunning(false);
         }
         Text = baseTitle; shownPercent = -1;
@@ -775,6 +842,7 @@ internal sealed class BulkMediaDialog : LocalizedForm
         int percent = Percent(s);
         if (percent != shownPercent) { shownPercent = percent; progressBar.Value = percent; Text = $"{baseTitle} — {percent} %"; }
         SetSummary(SummaryText(s));
+        UpdateSystemProgress(s, finished: false);
         if (statusDirty) { statusDirty = false; SetStatus(pendingStatus); }
     }
 
@@ -866,7 +934,7 @@ internal sealed class BulkMediaDialog : LocalizedForm
         if (running && !iconTimer.Enabled) { digStartedAt = DateTime.Now; iconTimer.Start(); }
         else if (!running && iconTimer.Enabled) { iconTimer.Stop(); if (shovel is not null && bannerIcon is not null) bannerIcon.Image = shovel.Idle; }
         bool locked = value;
-        systemsGrid.Enabled = !locked;
+        systemsLocked = locked;
         foreach (var check in folderChecks.Values) check.Enabled = !locked;
         allMediaCheck.Enabled = !locked;
         searchNameCheck.Enabled = onlyNoMediaCheck.Enabled = replaceHeader.Enabled = !locked;

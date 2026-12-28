@@ -69,6 +69,8 @@ internal sealed class BulkFolderStats
 internal sealed class BulkSummary
 {
     public readonly Dictionary<string, BulkFolderStats> ByFolder = new(StringComparer.OrdinalIgnoreCase);
+    // ROMs terminadas de cada sistema (con o sin error); las interrumpidas al cancelar o detenerse la descarga no cuentan.
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FinishedBySystem = new(StringComparer.OrdinalIgnoreCase);
     public int RomsFinished;   // ROMs cuyo proceso ya ha terminado (RomsDone cuenta también las que acaban de empezar)
     public int RomsTotal, RomsDone, AlreadyComplete, NotFound, FoundByName, WithErrors, SkippedNotFile, SkippedSystems;
     public int FilesSaved, FilesReplaced, FilesIdentical, FoldersUnavailable, MetadataUpdated, MetadataFailed, LanguagesStored, MetadataFetched;
@@ -298,9 +300,12 @@ internal sealed class BulkMediaRunner
 
     private async Task ProcessAsync(RomRow row, SsSystem ss, CancellationToken token)
     {
+        bool interrupted = false;
         try { await ProcessCoreAsync(row, ss, token); }
+        catch (Exception ex) when (ex is OperationCanceledException || (ex is ScreenScraperException failure && IsFatal(failure))) { interrupted = true; throw; }
         finally
         {
+            if (!interrupted) Summary.FinishedBySystem.AddOrUpdate(row.System, 1, (_, n) => n + 1);
             if (Interlocked.Increment(ref Summary.RomsFinished) % 50 == 0) languageIndex?.Save();
             // Al terminar la última ROM de un gamelist.xml se escriben sus metadatos de una sola vez.
             if (o.Metadata && row.Gamelist.Length > 0 && remainingByGamelist.TryGetValue(row.Gamelist, out var left) && Interlocked.Decrement(ref left[0]) == 0)

@@ -45,6 +45,7 @@ internal static class LocTableIt
         ("Terminando el elemento en curso; cierra de nuevo cuando acabe.", "Termino dell'elemento in corso; chiudi di nuovo quando ha finito."),
         ("Carpeta de ES-DE", "Cartella ES-DE"),
         ("Sistema en ScreenScraper", "Sistema in ScreenScraper"),
+        ("Progreso", "Avanzamento"),
         ("Metadatos", "Metadati"),
         ("Idiomas (para el curado)", "Lingue (per la curatela)"),
         ("Vídeo", "Video"),

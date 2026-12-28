@@ -45,6 +45,7 @@ internal static class LocTablePt
         ("Terminando el elemento en curso; cierra de nuevo cuando acabe.", "Concluindo o item em andamento; feche novamente quando terminar."),
         ("Carpeta de ES-DE", "Pasta do ES-DE"),
         ("Sistema en ScreenScraper", "Sistema no ScreenScraper"),
+        ("Progreso", "Progresso"),
         ("Metadatos", "Metadados"),
         ("Idiomas (para el curado)", "Idiomas (para a curadoria)"),
         ("Vídeo", "Vídeo"),

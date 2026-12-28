@@ -45,6 +45,7 @@ internal static class LocTableFr
         ("Terminando el elemento en curso; cierra de nuevo cuando acabe.", "Fin de l'élément en cours ; refermez quand ce sera terminé."),
         ("Carpeta de ES-DE", "Dossier ES-DE"),
         ("Sistema en ScreenScraper", "Système dans ScreenScraper"),
+        ("Progreso", "Progression"),
         ("Metadatos", "Métadonnées"),
         ("Idiomas (para el curado)", "Langues (pour le tri)"),
         ("Vídeo", "Vidéo"),
