@@ -50,6 +50,7 @@ internal sealed class CollectionScanner
 
             var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase); int rowStart = rows.Count;
             var directories = new List<string>(); var unmatched = new List<GameEntry>();
+            Dictionary<string, string>? realPaths = null;
             foreach (var game in games)
             {
                 PauseGate.Checkpoint(token);
@@ -59,6 +60,7 @@ internal sealed class CollectionScanner
                 if (!Inside(path, sysPath)) { unmatched.Add(game); continue; }
                 bool file = File.Exists(path), dir = Directory.Exists(path);
                 if (!file && !dir) { unmatched.Add(game); continue; }
+                path = RealCase(path, dir, realPaths ??= RealPaths(files), files);
                 if (!matched.Add(path)) continue;
                 rows.Add(MakeRow(system, path, sysPath, listPath, game, file ? Length(path) : DirectorySize(path, token)));
                 if (dir) directories.Add(path);
@@ -137,6 +139,22 @@ internal sealed class CollectionScanner
         }
         catch (Exception e) { return "No se pudo guardar: " + e.Message; }
         finally { if (File.Exists(temp)) try { File.Delete(temp); } catch { } }
+    }
+    private static Dictionary<string, string> RealPaths(List<string> files)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files) { var p = Path.GetFullPath(f); map.TryAdd(p, p); }
+        return map;
+    }
+    // RelativeKey está en minúsculas: se recupera el nombre tal como está en el disco, porque los medios se guardan con él
+    // y en Android (NeoStation, ES-DE) un nombre con otras mayúsculas puede no encontrarse.
+    private static string RealCase(string path, bool dir, Dictionary<string, string> realPaths, List<string> files)
+    {
+        if (!dir) return realPaths.GetValueOrDefault(path, path);
+        // Juego que es una carpeta: el nombre real sale de la ruta de cualquiera de sus archivos.
+        string prefix = path + Path.DirectorySeparatorChar;
+        string? inner = files.Select(Path.GetFullPath).FirstOrDefault(f => f.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        return inner is null ? path : inner[..path.Length];
     }
     private static bool Inside(string path, string root) => path.StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     private static RomRow MakeRow(string system, string path, string root, string list, GameEntry game, long size) =>
